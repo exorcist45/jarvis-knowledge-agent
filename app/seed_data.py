@@ -8,7 +8,7 @@ SEED_NODES: list[dict[str, str]] = [
     {
         "id": "transformer",
         "label": "Transformer Architecture",
-        "category": "AI Models",
+        "category": "concept",
         "content": (
             "Neural network built from stacked self-attention and feed-forward layers. "
             "Attention lets every token weigh every other token in parallel, which replaced "
@@ -19,7 +19,7 @@ SEED_NODES: list[dict[str, str]] = [
     {
         "id": "llm-inference",
         "label": "LLM Inference Serving",
-        "category": "AI Infrastructure",
+        "category": "system",
         "content": (
             "Serving language models at scale means managing GPU memory and latency. "
             "Continuous batching raises throughput, while the KV cache stores past attention "
@@ -30,7 +30,7 @@ SEED_NODES: list[dict[str, str]] = [
     {
         "id": "embeddings",
         "label": "Text Embeddings",
-        "category": "AI Models",
+        "category": "concept",
         "content": (
             "Dense numeric vectors that place texts with similar meaning close together. "
             "Compared using cosine similarity, they power semantic search, clustering and "
@@ -41,7 +41,7 @@ SEED_NODES: list[dict[str, str]] = [
     {
         "id": "vector-database",
         "label": "Vector Database",
-        "category": "Data Systems",
+        "category": "system",
         "content": (
             "Stores high-dimensional vectors and answers approximate nearest neighbor queries. "
             "Index structures such as HNSW and IVF trade a little recall for much lower latency "
@@ -52,7 +52,7 @@ SEED_NODES: list[dict[str, str]] = [
     {
         "id": "rag",
         "label": "Retrieval-Augmented Generation",
-        "category": "AI Patterns",
+        "category": "concept",
         "content": (
             "Fetches relevant documents at question time and adds them to the model's prompt. "
             "Grounding answers in retrieved sources reduces hallucinations and keeps knowledge "
@@ -63,7 +63,7 @@ SEED_NODES: list[dict[str, str]] = [
     {
         "id": "knowledge-graph",
         "label": "Knowledge Graph",
-        "category": "Data Systems",
+        "category": "concept",
         "content": (
             "Represents facts as entities joined by typed relationships. Traversing the edges "
             "answers multi-hop questions and exposes explicit context that similarity search "
@@ -74,7 +74,7 @@ SEED_NODES: list[dict[str, str]] = [
     {
         "id": "ai-agent",
         "label": "AI Agent Orchestration",
-        "category": "AI Patterns",
+        "category": "system",
         "content": (
             "A language model running in a loop that plans, calls tools, observes the results "
             "and decides what to do next. Reliable agents need bounded steps, memory, and "
@@ -85,7 +85,7 @@ SEED_NODES: list[dict[str, str]] = [
     {
         "id": "cap-theorem",
         "label": "CAP Theorem",
-        "category": "Distributed Systems",
+        "category": "concept",
         "content": (
             "During a network partition, a distributed data store must choose between "
             "consistency and availability. Without a partition, the practical trade-off is "
@@ -96,7 +96,7 @@ SEED_NODES: list[dict[str, str]] = [
     {
         "id": "raft",
         "label": "Raft Consensus",
-        "category": "Distributed Systems",
+        "category": "concept",
         "content": (
             "Keeps a replicated log identical across servers by electing a leader and "
             "committing entries once a majority acknowledges them. A five-node cluster keeps "
@@ -107,7 +107,7 @@ SEED_NODES: list[dict[str, str]] = [
     {
         "id": "kafka",
         "label": "Apache Kafka",
-        "category": "Data Systems",
+        "category": "system",
         "content": (
             "Distributed event streaming platform built on partitioned, replicated, append-only "
             "logs. Producers and consumers are decoupled, and consumers track offsets so they "
@@ -118,7 +118,7 @@ SEED_NODES: list[dict[str, str]] = [
     {
         "id": "event-driven",
         "label": "Event-Driven Architecture",
-        "category": "Architecture Patterns",
+        "category": "concept",
         "content": (
             "Services communicate by publishing and reacting to events instead of calling each "
             "other directly. This loosens coupling and absorbs traffic spikes, at the cost of "
@@ -129,7 +129,7 @@ SEED_NODES: list[dict[str, str]] = [
     {
         "id": "kubernetes",
         "label": "Kubernetes",
-        "category": "Infrastructure",
+        "category": "system",
         "content": (
             "Container orchestrator that continuously reconciles the cluster toward a declared "
             "state. It schedules pods, restarts failed workloads, rolls out new versions and "
@@ -140,7 +140,7 @@ SEED_NODES: list[dict[str, str]] = [
     {
         "id": "circuit-breaker",
         "label": "Circuit Breaker Pattern",
-        "category": "Architecture Patterns",
+        "category": "concept",
         "content": (
             "Stops calling a dependency once its failures cross a threshold, then probes for "
             "recovery after a cooldown. Failing fast prevents one unhealthy service from causing "
@@ -151,13 +151,45 @@ SEED_NODES: list[dict[str, str]] = [
     {
         "id": "observability",
         "label": "Distributed Tracing & Observability",
-        "category": "Infrastructure",
+        "category": "system",
         "content": (
             "Combines metrics, logs and traces to explain what a system is doing. A trace "
             "follows one request across service boundaries, showing where time was spent and "
             "which hop failed. OpenTelemetry is the common standard."
         ),
         "created_at": "2025-05-14T14:15:00+00:00",
+    },
+    {
+        "id": "ashish-vaswani",
+        "label": "Ashish Vaswani",
+        "category": "person",
+        "content": (
+            "Lead author of the 2017 paper \"Attention Is All You Need\", written with colleagues "
+            "at Google Brain and Google Research, which introduced the Transformer architecture."
+        ),
+        "created_at": "2025-05-21T10:40:00+00:00",
+    },
+    {
+        "id": "hybrid-retrieval-tradeoff",
+        "label": "Hybrid Retrieval Precision Tradeoff",
+        "category": "insight",
+        "content": (
+            "Vector search alone misses exact terms such as product codes, error messages and "
+            "names. Combining it with keyword search fixes those misses, but the merged results "
+            "need reranking to stay precise, which adds latency to every query."
+        ),
+        "created_at": "2025-06-03T16:20:00+00:00",
+    },
+    {
+        "id": "benchmark-reranker-latency",
+        "label": "Benchmark Reranker Latency",
+        "category": "task",
+        "content": (
+            "Measure p50 and p95 latency of a cross-encoder reranker over the top 50 retrieved "
+            "passages on the inference cluster, and decide whether it fits the response-time "
+            "budget."
+        ),
+        "created_at": "2025-06-10T09:30:00+00:00",
     },
 ]
 
@@ -181,6 +213,10 @@ SEED_EDGES: list[tuple[str, str, str]] = [
     ("kubernetes", "raft", "stores_state_via_etcd"),
     ("kubernetes", "llm-inference", "schedules"),
     ("observability", "circuit-breaker", "monitors"),
+    ("ashish-vaswani", "transformer", "introduced"),
+    ("hybrid-retrieval-tradeoff", "rag", "improves_recall_of"),
+    ("hybrid-retrieval-tradeoff", "vector-database", "complements"),
+    ("benchmark-reranker-latency", "llm-inference", "measures_latency_budget_of"),
 ]
 
 

@@ -169,8 +169,8 @@ def test_ingest_caps_entities_reuses_nodes_and_skips_unknown_links(engine):
     done = run(engine, gemini)[-1]
 
     graph = engine.export_json()
-    assert len(graph["nodes"]) == 14 + 4
-    assert len(graph["links"]) == 18 + 1
+    assert len(graph["nodes"]) == 17 + 4
+    assert len(graph["links"]) == 22 + 1
     assert engine.get_node("kafka")["content"] != "OVERWRITE"
     assert done["graph_mutated"] is True
     assert done["graph_delta"]["links"] == [

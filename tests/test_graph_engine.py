@@ -1,10 +1,12 @@
 """Tests run against the real embedding model, which is downloaded on first use."""
 
 import json
+from typing import get_args
 
 import numpy as np
 import pytest
 
+from app.agent import Category
 from app.graph_engine import FastEmbedder, KnowledgeGraphEngine, SessionManager
 from app.seed_data import build_seed_engine
 
@@ -118,7 +120,7 @@ def test_semantic_search_result_shape(seed):
 def test_semantic_search_edge_cases(seed):
     assert KnowledgeGraphEngine().semantic_search("anything") == []
     assert seed.semantic_search("   ") == []
-    assert len(seed.semantic_search("systems", top_k=100)) == 14
+    assert len(seed.semantic_search("systems", top_k=100)) == 17
     with pytest.raises(ValueError):
         seed.semantic_search("systems", top_k=0)
 
@@ -143,14 +145,16 @@ def test_subgraph_respects_depth_in_both_directions(seed):
 def test_export_of_seed_graph(seed):
     graph = json.loads(json.dumps(seed.export_json()))
 
-    assert len(graph["nodes"]) == 14
-    assert len(graph["links"]) == 18
+    assert len(graph["nodes"]) == 17
+    assert len(graph["links"]) == 22
     for node in graph["nodes"]:
         degree = sum(node["id"] in (link["source"], link["target"]) for link in graph["links"])
         assert node["degree"] == degree > 0
         assert node["val"] == 1 + degree
+    # Seed nodes use the same categories as nodes the agent creates.
+    assert {node["category"] for node in graph["nodes"]} <= set(get_args(Category))
     # Every node is reachable from any other, so there are no stray islands.
-    assert len(seed.get_subgraph("rag", depth=14)["nodes"]) == 14
+    assert len(seed.get_subgraph("rag", depth=17)["nodes"]) == 17
 
 
 # -- Sessions ---------------------------------------------------------------
@@ -169,9 +173,9 @@ def test_sessions_are_isolated(seed):
     assert alice.semantic_search("baking bread", top_k=1)[0]["node"]["id"] == "secret"
 
     for other in (bob, sessions.get_engine("carol"), seed):
-        assert len(other.export_json()["nodes"]) == 14
-        assert len(other.export_json()["links"]) == 18
-        assert other.get_node("raft")["category"] == "Distributed Systems"
+        assert len(other.export_json()["nodes"]) == 17
+        assert len(other.export_json()["links"]) == 22
+        assert other.get_node("raft")["category"] == "concept"
         assert other.semantic_search("baking bread", top_k=1)[0]["node"]["id"] != "secret"
 
 
