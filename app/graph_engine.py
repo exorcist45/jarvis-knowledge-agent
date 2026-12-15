@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import re
 import threading
 import time
 from collections.abc import Callable
@@ -23,6 +24,11 @@ class Embedder(Protocol):
     def embed_document(self, text: str) -> np.ndarray: ...
 
     def embed_query(self, text: str) -> np.ndarray: ...
+
+
+def _label_key(label: str) -> str:
+    """Form used to match labels regardless of case and spacing."""
+    return " ".join(label.split()).casefold()
 
 
 def _normalize(vector: np.ndarray) -> np.ndarray:
@@ -120,6 +126,30 @@ class KnowledgeGraphEngine:
             self._embeddings[id] = vector
             return self._node_dict(id)
 
+    def upsert_by_label(
+        self, label: str, category: str, content: str
+    ) -> tuple[dict[str, Any], bool]:
+        """Update the node with this label, or create one with a generated id.
+
+        Returns the node and whether it was created. An existing node keeps its
+        id and the original spelling of its label.
+        """
+        label = " ".join(label.split())
+        if not label:
+            raise ValueError("Node label must not be empty")
+        with self._lock:
+            node_id = self.find_by_label(label)
+            if node_id is not None:
+                existing_label = self._graph.nodes[node_id]["label"]
+                return self.add_node(node_id, existing_label, category, content), False
+
+            # Different labels can share a slug ("C++" and "C#"), so add a suffix.
+            slug = re.sub(r"[^a-z0-9]+", "-", label.lower()).strip("-") or "node"
+            node_id, suffix = slug, 2
+            while node_id in self._graph:
+                node_id, suffix = f"{slug}-{suffix}", suffix + 1
+            return self.add_node(node_id, label, category, content), True
+
     def add_edge(self, source: str, target: str, relation: str) -> dict[str, str]:
         """Add a directed edge between two existing nodes.
 
@@ -141,6 +171,15 @@ class KnowledgeGraphEngine:
         with self._lock:
             self._require_node(node_id)
             return self._node_dict(node_id)
+
+    def find_by_label(self, label: str) -> str | None:
+        """Return the id of the node with this label, ignoring case and spacing."""
+        key = _label_key(label)
+        with self._lock:
+            for node_id, data in self._graph.nodes(data=True):
+                if _label_key(data["label"]) == key:
+                    return node_id
+        return None
 
     def semantic_search(self, query: str, top_k: int = 5) -> list[dict[str, Any]]:
         """Return the `top_k` nodes most similar to `query`, best first.

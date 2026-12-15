@@ -1,4 +1,6 @@
 fastembed>=0.4
+google-genai>=3.9
 networkx>=3.2
 numpy>=1.26
+pydantic>=2.7
 pytest>=8.0
