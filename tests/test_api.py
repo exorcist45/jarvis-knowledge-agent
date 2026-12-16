@@ -218,7 +218,8 @@ def test_ingest_json_skips_the_chat_loop(client, gemini):
     assert len(body["graph"]["nodes"]) == 18
     assert {"source": "saga-pattern", "target": "kafka", "relation": "uses"} in body["graph"]["links"]
     assert gemini.requests == []
-    assert gemini.extraction_requests == ["Title: Notes\n\nSagas coordinate transactions over Kafka."]
+    [request] = gemini.extraction_requests
+    assert request.endswith("Document title: Notes\n\nDocument:\nSagas coordinate transactions over Kafka.")
 
 
 @pytest.mark.parametrize("filename", ["notes.md", "NOTES.TXT"])
@@ -226,12 +227,13 @@ def test_ingest_file_upload(client, gemini, filename):
     response = upload(client, filename, "﻿Sagas run on Kafka.".encode())
     assert response.status_code == 200
     stem = filename.split(".")[0]
-    assert gemini.extraction_requests == [f"Title: {stem}\n\nSagas run on Kafka."]
+    [request] = gemini.extraction_requests
+    assert request.endswith(f"Document title: {stem}\n\nDocument:\nSagas run on Kafka.")
 
 
 def test_ingest_upload_uses_given_title(client, gemini):
     upload(client, "notes.md", b"Text", title="Architecture review")
-    assert gemini.extraction_requests[0].startswith("Title: Architecture review\n")
+    assert "Document title: Architecture review\n" in gemini.extraction_requests[0]
 
 
 @pytest.mark.parametrize(

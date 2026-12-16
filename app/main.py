@@ -5,7 +5,9 @@ Behind a reverse proxy, add --proxy-headers so rate limits apply per visitor
 rather than to the proxy's address.
 """
 
-from __future__ import annotations
+# No `from __future__ import annotations` here: slowapi's decorator hides this
+# module's globals, so older FastAPI versions can't resolve string annotations
+# on rate-limited endpoints and reject every request with "Field required".
 
 import asyncio
 import json

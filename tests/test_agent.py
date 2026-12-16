@@ -1,6 +1,7 @@
 """Agent tests: Gemini is scripted, while the graph and embeddings are real."""
 
 import asyncio
+import json
 
 import pytest
 
@@ -107,6 +108,20 @@ def test_bad_tool_calls_are_reported_to_the_model(engine, bad_call):
     assert engine.export_json() == before
 
 
+def test_ingest_sends_related_existing_labels_to_avoid_duplicates(engine):
+    extraction = ExtractedGraph(entities=[], relationships=[])
+    gemini = FakeGemini(extraction=extraction)
+    agent = JarvisAgent(engine, client=gemini)
+    asyncio.run(agent.ingest_text("Checkout", "The checkout service publishes events to Kafka."))
+
+    [request] = gemini.extraction_requests
+    first_line, document = request.split("\n\n", 1)
+    labels = json.loads(first_line.removeprefix("Existing node labels: "))
+    assert "Apache Kafka" in labels
+    assert len(labels) == len(set(labels)) == 17
+    assert document == "Document title: Checkout\n\nDocument:\nThe checkout service publishes events to Kafka."
+
+
 def test_ingest_caps_entities_reuses_nodes_and_skips_unknown_links(engine):
     entities = [{"label": "Apache Kafka", "category": "system", "content": "OVERWRITE"}]
     entities += [{"label": f"New {i}", "category": "concept", "content": f"c{i}"} for i in range(6)]
@@ -182,6 +197,6 @@ def test_api_key_and_model_resolution(engine, monkeypatch):
     used = []
     monkeypatch.setattr("app.agent.genai.Client", lambda **kwargs: used.append(kwargs["api_key"]))
     monkeypatch.setenv("GEMINI_API_KEY", "from-env")
-    assert JarvisAgent(engine)._model == "gemini-2.5-flash"
+    assert JarvisAgent(engine)._model == "gemini-3.5-flash-lite"
     JarvisAgent(engine, api_key="from-user")
     assert used == ["from-env", "from-user"]
