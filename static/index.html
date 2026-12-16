@@ -1172,7 +1172,7 @@
     $("terminal-toggle").addEventListener("click", () => setTerminal(!state.terminalOpen));
     $("tab-inspector").addEventListener("click", () => showTab("inspector"));
     $("tab-ingest").addEventListener("click", () => showTab("ingest"));
-    $("fit-btn").addEventListener("click", zoomToFit);
+    $("fit-btn").addEventListener("click", () => zoomToFit());
     $("settings-btn").addEventListener("click", openSettings);
 
     $("reset-btn").addEventListener("click", async () => {
