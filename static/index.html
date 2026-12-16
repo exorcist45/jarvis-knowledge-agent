@@ -3,9 +3,1293 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
   <title>Jarvis Knowledge Agent</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='7' fill='%2322d3ee'/%3E%3Ccircle cx='16' cy='16' r='13' fill='none' stroke='%2322d3ee' stroke-opacity='.4' stroke-width='2'/%3E%3C/svg%3E">
+  <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+  <script src="https://cdn.jsdelivr.net/npm/force-graph@1.51.4/dist/force-graph.min.js" integrity="sha384-Hm6GpQcTNI5VqGgGS7lLxTGtEFcxu/kOVV0B7ozIZRu9blWVvigv5httJQZ2qZmY" crossorigin="anonymous"></script>
+  <style type="text/tailwindcss">
+    @theme {
+      --color-void: #050811;
+      --color-neon: #22d3ee;
+      --color-concept: #22d3ee;
+      --color-system: #a78bfa;
+      --color-person: #f472b6;
+      --color-task: #fbbf24;
+      --color-insight: #34d399;
+      --font-mono: ui-monospace, "JetBrains Mono", "Cascadia Code", Consolas, monospace;
+    }
+    @layer components {
+      .glass {
+        @apply border border-cyan-300/15 bg-slate-950/70 shadow-[0_0_40px_-12px_rgba(34,211,238,0.35)] backdrop-blur-xl;
+      }
+      .hud-btn {
+        @apply inline-flex items-center gap-2 rounded-md border border-cyan-300/20 bg-cyan-400/5 px-3 py-1.5 text-[11px] font-semibold uppercase tracking-[0.18em] text-cyan-100 transition hover:border-cyan-300/60 hover:bg-cyan-400/15 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-300 disabled:cursor-not-allowed disabled:opacity-40;
+      }
+      .hud-input {
+        @apply w-full rounded-md border border-cyan-300/20 bg-slate-950/60 px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500 focus:border-cyan-300/70 focus:outline-none focus:ring-1 focus:ring-cyan-300/40;
+      }
+      .hud-label {
+        @apply text-[10px] font-semibold uppercase tracking-[0.25em] text-cyan-300/70;
+      }
+      .tab[aria-selected="true"] {
+        @apply border-cyan-300 text-cyan-100;
+      }
+    }
+  </style>
+  <style>
+    body {
+      background-color: #050811;
+      background-image:
+        radial-gradient(ellipse at center, rgba(34, 211, 238, 0.07), transparent 65%),
+        linear-gradient(rgba(34, 211, 238, 0.045) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(34, 211, 238, 0.045) 1px, transparent 1px);
+      background-size: 100% 100%, 44px 44px, 44px 44px;
+    }
+    .scrollbar-thin { scrollbar-width: thin; scrollbar-color: rgba(34, 211, 238, 0.3) transparent; }
+    .listening { animation: listen 1.1s ease-out infinite; }
+    @keyframes listen {
+      0% { box-shadow: 0 0 0 0 rgba(244, 114, 182, 0.7); }
+      100% { box-shadow: 0 0 0 14px rgba(244, 114, 182, 0); }
+    }
+    .scanline { animation: scan 1.6s linear infinite; background: linear-gradient(90deg, transparent, #22d3ee, transparent); background-size: 50% 100%; background-repeat: no-repeat; }
+    @keyframes scan { from { background-position: -50% 0; } to { background-position: 150% 0; } }
+    .answer p + p, .answer p + ul, .answer ul + p, .answer pre + p { margin-top: 0.5rem; }
+    .answer ul { list-style: disc; padding-left: 1.1rem; }
+    .answer ol { list-style: decimal; padding-left: 1.3rem; }
+    .answer code { background: rgba(34, 211, 238, 0.1); border-radius: 0.25rem; padding: 0 0.25rem; }
+    .answer pre { background: rgba(2, 6, 23, 0.8); border: 1px solid rgba(34, 211, 238, 0.15); border-radius: 0.375rem; padding: 0.5rem; overflow-x: auto; margin-top: 0.5rem; }
+    .answer pre code { background: none; padding: 0; }
+    .answer strong { color: #e0f2fe; }
+    @media (prefers-reduced-motion: reduce) {
+      .listening, .scanline { animation: none; }
+    }
+  </style>
 </head>
-<body>
-  <!-- Placeholder: graph visualization not implemented yet. -->
+<body class="h-dvh overflow-hidden font-mono text-slate-200 antialiased">
+  <div id="graph" class="fixed inset-0" aria-label="Knowledge graph"></div>
+
+  <!-- Top status bar -->
+  <header class="glass fixed inset-x-0 top-0 z-30 flex h-14 items-center gap-3 border-x-0 border-t-0 px-3 sm:px-4">
+    <button id="drawer-toggle" class="hud-btn px-2" aria-controls="drawer" aria-expanded="true" title="Inspector and ingest">
+      <svg viewBox="0 0 24 24" class="size-4" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 6h16M4 12h10M4 18h16"/></svg>
+      <span class="sr-only">Toggle inspector</span>
+    </button>
+    <div class="min-w-0">
+      <h1 class="whitespace-nowrap text-xs font-bold tracking-[0.2em] text-cyan-200 sm:text-sm sm:tracking-[0.3em]">J.A.R.V.I.S.<span class="hidden text-cyan-300/50 md:inline"> // NEURAL KNOWLEDGE GRAPH</span></h1>
+      <div class="flex items-center gap-2 whitespace-nowrap text-[10px] tracking-[0.15em] text-slate-400 sm:gap-3 sm:tracking-[0.2em]">
+        <span><span id="node-count" class="text-cyan-200">0</span> NODES</span>
+        <span><span id="link-count" class="text-cyan-200">0</span> EDGES</span>
+        <span id="api-status" class="hidden items-center gap-1.5 sm:flex"><span class="size-1.5 rounded-full bg-slate-500"></span><span>LINKING…</span></span>
+      </div>
+    </div>
+    <ul id="legend" class="ml-auto hidden items-center gap-3 text-[10px] uppercase tracking-[0.18em] text-slate-300 xl:flex" aria-label="Category colors"></ul>
+    <div class="ml-auto flex shrink-0 items-center gap-1.5 sm:gap-2 xl:ml-4">
+      <button id="fit-btn" class="hud-btn" title="Zoom to fit">
+        <svg viewBox="0 0 24 24" class="size-4" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>
+        <span class="hidden lg:inline">Zoom to fit</span>
+      </button>
+      <button id="reset-btn" class="hud-btn" title="Reset vault">
+        <svg viewBox="0 0 24 24" class="size-4" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5"/></svg>
+        <span class="hidden lg:inline">Reset vault</span>
+      </button>
+      <button id="settings-btn" class="hud-btn" title="Settings and API key">
+        <svg viewBox="0 0 24 24" class="size-4" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M15 7a4 4 0 1 1-3.9 4.9L3 20v-3l2-2h2v-2h2l1.1-1.1A4 4 0 0 1 15 7z"/></svg>
+        <span class="hidden lg:inline">API key</span>
+      </button>
+      <button id="terminal-toggle" class="hud-btn px-2 lg:hidden" aria-controls="terminal" aria-expanded="true" title="Agent terminal">
+        <svg viewBox="0 0 24 24" class="size-4" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 17l6-5-6-5M12 19h8"/></svg>
+        <span class="sr-only">Toggle terminal</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- Left drawer: inspector and ingest -->
+  <aside id="drawer" class="glass fixed bottom-3 left-3 top-[4.25rem] z-20 flex w-[min(360px,calc(100vw-1.5rem))] flex-col rounded-xl transition-transform duration-300" aria-label="Inspector and ingest">
+    <div class="flex border-b border-cyan-300/10 text-[11px] font-semibold uppercase tracking-[0.22em]" role="tablist">
+      <button class="tab flex-1 border-b-2 border-transparent px-3 py-3 text-slate-400 hover:text-cyan-100" role="tab" id="tab-inspector" aria-controls="panel-inspector" aria-selected="true">Inspector</button>
+      <button class="tab flex-1 border-b-2 border-transparent px-3 py-3 text-slate-400 hover:text-cyan-100" role="tab" id="tab-ingest" aria-controls="panel-ingest" aria-selected="false">Ingest</button>
+    </div>
+
+    <section id="panel-inspector" role="tabpanel" aria-labelledby="tab-inspector" class="scrollbar-thin flex-1 overflow-y-auto p-4">
+      <div id="inspector-empty" class="flex h-full flex-col items-center justify-center gap-3 text-center text-xs text-slate-500">
+        <svg viewBox="0 0 24 24" class="size-8 text-cyan-300/40" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="12" cy="12" r="3"/><circle cx="5" cy="6" r="2"/><circle cx="19" cy="7" r="2"/><circle cx="17" cy="19" r="2"/><path d="M7 7l3 3M17 8l-3 2.5M16 17.5l-2.5-3.5"/></svg>
+        <p>Select a node in the graph to inspect it.</p>
+      </div>
+      <article id="inspector" class="hidden space-y-4">
+        <div>
+          <span id="node-category" class="inline-block rounded border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.2em]"></span>
+          <h2 id="node-title" class="mt-2 text-lg font-semibold leading-snug text-slate-50"></h2>
+          <p id="node-meta" class="mt-1 text-[11px] text-slate-500"></p>
+        </div>
+        <p id="node-content" class="whitespace-pre-wrap text-sm leading-relaxed text-slate-300"></p>
+        <div>
+          <h3 class="hud-label">Outgoing</h3>
+          <div id="node-outgoing" class="mt-2 flex flex-wrap gap-1.5"></div>
+        </div>
+        <div>
+          <h3 class="hud-label">Incoming</h3>
+          <div id="node-incoming" class="mt-2 flex flex-wrap gap-1.5"></div>
+        </div>
+      </article>
+    </section>
+
+    <section id="panel-ingest" role="tabpanel" aria-labelledby="tab-ingest" class="scrollbar-thin hidden flex-1 overflow-y-auto p-4" hidden>
+      <form id="ingest-form" class="space-y-3">
+        <p class="text-xs leading-relaxed text-slate-400">Paste notes or drop a file. Jarvis extracts up to 5 key entities and links them into your graph.</p>
+        <label class="block space-y-1.5">
+          <span class="hud-label">Title</span>
+          <input id="ingest-title" class="hud-input" maxlength="200" placeholder="e.g. Architecture review notes">
+        </label>
+        <label class="block space-y-1.5">
+          <span class="hud-label">Text</span>
+          <textarea id="ingest-text" class="hud-input scrollbar-thin h-40 resize-y" maxlength="100000" placeholder="Paste raw notes or an article…"></textarea>
+        </label>
+        <div id="dropzone" class="rounded-lg border border-dashed border-cyan-300/30 bg-cyan-400/5 p-4 text-center text-xs text-slate-400 transition" tabindex="0" role="button" aria-label="Choose a .md or .txt file to ingest">
+          <svg viewBox="0 0 24 24" class="mx-auto mb-2 size-6 text-cyan-300/60" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M12 16V4m0 0l-4 4m4-4l4 4M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>
+          Drop a <span class="text-cyan-200">.md</span> or <span class="text-cyan-200">.txt</span> file, or click to browse
+          <div id="dropzone-file" class="mt-2 hidden text-cyan-100"></div>
+          <input id="ingest-file" type="file" accept=".md,.txt,text/markdown,text/plain" class="hidden">
+        </div>
+        <button id="ingest-btn" type="submit" class="hud-btn w-full justify-center py-2.5">Ingest into graph</button>
+      </form>
+    </section>
+  </aside>
+
+  <!-- Right terminal: chat and tool telemetry -->
+  <section id="terminal" class="glass fixed inset-x-3 bottom-3 z-20 flex h-[55dvh] flex-col rounded-xl transition-transform duration-300 lg:inset-x-auto lg:right-3 lg:top-[4.25rem] lg:h-auto lg:w-[410px]" aria-label="Agent terminal">
+    <div class="flex items-center justify-between border-b border-cyan-300/10 px-4 py-3">
+      <h2 class="hud-label">Agent terminal</h2>
+      <button id="voice-toggle" class="hud-btn px-2 py-1 text-[10px]" aria-pressed="false" title="Speak Jarvis's answers aloud">
+        <svg viewBox="0 0 24 24" class="size-3.5" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M11 5L6 9H3v6h3l5 4V5zM16 9a4 4 0 0 1 0 6M19 6a8 8 0 0 1 0 12"/></svg>
+        <span>Voice reply: <span id="voice-state">off</span></span>
+      </button>
+    </div>
+    <div class="relative h-px"><div id="busy-bar" class="scanline absolute inset-0 hidden"></div></div>
+
+    <div id="messages" class="scrollbar-thin flex-1 space-y-4 overflow-y-auto p-4" aria-live="polite">
+      <div id="welcome" class="space-y-4">
+        <p class="text-sm leading-relaxed text-slate-300">Online. Ask about your knowledge vault, or tell me something to remember.</p>
+        <div id="starters" class="flex flex-col gap-2"></div>
+      </div>
+    </div>
+
+    <form id="chat-form" class="border-t border-cyan-300/10 p-3">
+      <div class="flex items-end gap-2">
+        <button id="mic-btn" type="button" class="hud-btn hidden size-10 shrink-0 justify-center rounded-full p-0" title="Hold to talk" aria-label="Hold to talk">
+          <svg viewBox="0 0 24 24" class="size-4" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
+        </button>
+        <textarea id="chat-input" rows="1" maxlength="8000" class="hud-input scrollbar-thin max-h-32 min-h-10 flex-1 resize-none" placeholder="Ask Jarvis…" aria-label="Message"></textarea>
+        <button id="send-btn" type="submit" class="hud-btn size-10 shrink-0 justify-center p-0" aria-label="Send">
+          <svg viewBox="0 0 24 24" class="size-4" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+        </button>
+      </div>
+    </form>
+  </section>
+
+  <!-- Settings modal -->
+  <dialog id="settings" class="glass m-auto w-[min(440px,calc(100vw-2rem))] rounded-xl p-0 text-slate-200 backdrop:bg-black/60 backdrop:backdrop-blur-sm">
+    <form method="dialog" id="settings-form" class="space-y-4 p-5">
+      <div class="flex items-center justify-between">
+        <h2 class="hud-label text-xs">Settings / API key</h2>
+        <button value="cancel" class="text-slate-400 hover:text-cyan-100" aria-label="Close">✕</button>
+      </div>
+      <p id="settings-status" class="rounded-md border border-cyan-300/15 bg-cyan-400/5 p-3 text-xs leading-relaxed text-slate-300"></p>
+      <label class="block space-y-1.5">
+        <span class="hud-label">Your Gemini API key (optional)</span>
+        <input id="api-key-input" type="password" class="hud-input" autocomplete="off" spellcheck="false" placeholder="AIza…">
+      </label>
+      <p class="text-[11px] leading-relaxed text-slate-500">Kept only in this browser tab and sent only to this server. Using your own key removes the shared rate limit. Get one at <a class="text-cyan-300 underline" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">Google AI Studio</a>.</p>
+      <div class="flex justify-end gap-2">
+        <button id="api-key-clear" type="button" class="hud-btn">Clear key</button>
+        <button id="api-key-save" value="save" class="hud-btn border-cyan-300/50 bg-cyan-400/15">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="toasts" class="pointer-events-none fixed bottom-6 left-1/2 z-50 flex w-[min(420px,calc(100vw-2rem))] -translate-x-1/2 flex-col gap-2" aria-live="assertive"></div>
+
+  <script>
+  "use strict";
+
+  // ---------------------------------------------------------------------------
+  // Constants and state
+  // ---------------------------------------------------------------------------
+
+  const CATEGORY_COLORS = {
+    concept: "#22d3ee",
+    system: "#a78bfa",
+    person: "#f472b6",
+    task: "#fbbf24",
+    insight: "#34d399",
+  };
+  const FALLBACK_COLOR = "#94a3b8";
+  const STARTERS = [
+    "How does Raft Consensus relate to our systems?",
+    "Summarize open tasks and architectural insights",
+    "Map out how LLM Inference Serving connects to RAG",
+  ];
+  const TOOL_NAMES = {
+    search_knowledge_graph: "SEARCH",
+    create_or_update_node: "WRITE NODE",
+    link_nodes: "LINK",
+    ingest_raw_text: "INGEST",
+  };
+  const SESSION_PATTERN = /^[a-zA-Z0-9_-]{8,64}$/;
+  const MAX_HISTORY = 20;
+  const MAX_TURN_CHARS = 8000;
+  const MAX_UPLOAD_BYTES = 1024 * 1024;
+  const NODE_REL_SIZE = 4;
+  const ACTIVATION_HOLD_MS = 12000;
+  const ACTIVATION_FADE_MS = 4000;
+
+  const $ = (id) => document.getElementById(id);
+  const sessionId = loadSessionId();
+  const state = {
+    nodes: [],
+    links: [],
+    chatHistory: [],
+    customApiKey: sessionStorage.getItem("jarvis.apiKey") || "",
+    serverKeyConfigured: null,
+    busy: false,
+    selectedId: null,
+    hoverId: null,
+    activation: new Map(), // id -> {tier: "focus" | "near", at: ms}
+    voiceReply: localStorage.getItem("jarvis.voiceReply") === "on",
+    drawerOpen: window.matchMedia("(min-width: 1024px)").matches,
+    terminalOpen: true,
+  };
+
+  function loadSessionId() {
+    let id = localStorage.getItem("jarvis.sessionId");
+    if (!id || !SESSION_PATTERN.test(id)) {
+      id = crypto.randomUUID ? crypto.randomUUID() : randomHex(16);
+      localStorage.setItem("jarvis.sessionId", id);
+    }
+    return id;
+  }
+
+  function randomHex(bytes) {
+    return Array.from(crypto.getRandomValues(new Uint8Array(bytes)), (b) => b.toString(16).padStart(2, "0")).join("");
+  }
+
+  // ---------------------------------------------------------------------------
+  // Small helpers
+  // ---------------------------------------------------------------------------
+
+  function el(tag, className, text) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text != null) node.textContent = text;
+    return node;
+  }
+
+  function escapeHtml(value) {
+    return String(value).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+  }
+
+  function colorOf(category) {
+    return CATEGORY_COLORS[category] || FALLBACK_COLOR;
+  }
+
+  function rgba(hex, alpha) {
+    const n = parseInt(hex.slice(1), 16);
+    return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${Math.max(0, Math.min(1, alpha))})`;
+  }
+
+  function linkEnds(link) {
+    const id = (end) => (typeof end === "object" ? end.id : end);
+    return [id(link.source), id(link.target)];
+  }
+
+  function nodeById(id) {
+    return state.nodes.find((n) => n.id === id);
+  }
+
+  function toast(message, kind = "info") {
+    const styles = {
+      info: "border-cyan-300/40 text-cyan-50",
+      success: "border-emerald-300/50 text-emerald-50",
+      error: "border-rose-400/60 text-rose-50",
+    };
+    const item = el("div", `glass pointer-events-auto rounded-lg border px-4 py-3 text-xs leading-relaxed transition-opacity duration-500 ${styles[kind]}`, message);
+    item.setAttribute("role", kind === "error" ? "alert" : "status");
+    $("toasts").append(item);
+    setTimeout(() => { item.style.opacity = "0"; }, 4500);
+    setTimeout(() => item.remove(), 5000);
+  }
+
+  // ---------------------------------------------------------------------------
+  // API
+  // ---------------------------------------------------------------------------
+
+  class ApiError extends Error {
+    constructor(message, status) {
+      super(message);
+      this.status = status;
+    }
+  }
+
+  async function api(path, { method = "GET", json, form, withKey = false } = {}) {
+    const headers = {};
+    let body;
+    if (withKey && state.customApiKey) headers["X-Custom-Api-Key"] = state.customApiKey;
+    if (json) {
+      headers["Content-Type"] = "application/json";
+      body = JSON.stringify(json);
+    } else if (form) {
+      body = form;
+    }
+    let response;
+    try {
+      response = await fetch(path, { method, headers, body });
+    } catch {
+      throw new ApiError("Can't reach the Jarvis server. Check that it's running.", 0);
+    }
+    if (!response.ok) throw await toApiError(response);
+    return response;
+  }
+
+  async function toApiError(response) {
+    let detail = "";
+    try {
+      const data = await response.json();
+      if (typeof data.detail === "string") detail = data.detail;
+      else if (Array.isArray(data.detail)) detail = data.detail.map((d) => d.msg).join("; ");
+    } catch { /* not JSON */ }
+    const fallback = {
+      401: "No valid Gemini API key. Add your own key in Settings.",
+      429: "Rate limit reached. Add your own Gemini API key in Settings to keep going.",
+    }[response.status];
+    return new ApiError(detail || fallback || `Request failed (${response.status})`, response.status);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Graph data
+  // ---------------------------------------------------------------------------
+
+  /** Replace the whole graph, keeping positions of nodes that still exist. */
+  function setGraph(graph) {
+    const previous = new Map(state.nodes.map((n) => [n.id, n]));
+    state.nodes = graph.nodes.map((data) => Object.assign(previous.get(data.id) || {}, data));
+    state.links = graph.links.map((l) => ({ source: l.source, target: l.target, relation: l.relation }));
+    refreshGraph();
+  }
+
+  /** Merge a partial graph (from tool_end) into the current one. */
+  function applyDelta(delta) {
+    if (!delta || (!delta.nodes.length && !delta.links.length)) return;
+    // New arrays: force-graph may draw a frame from the old ones before it positions new nodes.
+    state.nodes = state.nodes.slice();
+    state.links = state.links.slice();
+    for (const data of delta.nodes) {
+      const existing = nodeById(data.id);
+      if (existing) {
+        Object.assign(existing, data);
+        continue;
+      }
+      // Start new nodes next to a node they link to, so they fly in from there.
+      const anchorLink = delta.links.find((l) => l.source === data.id || l.target === data.id);
+      const anchor = anchorLink && nodeById(anchorLink.source === data.id ? anchorLink.target : anchorLink.source);
+      const node = { ...data };
+      if (anchor && anchor.x != null) {
+        node.x = anchor.x + (Math.random() - 0.5) * 20;
+        node.y = anchor.y + (Math.random() - 0.5) * 20;
+      }
+      state.nodes.push(node);
+    }
+    for (const link of delta.links) {
+      const existing = state.links.find((l) => {
+        const [s, t] = linkEnds(l);
+        return s === link.source && t === link.target;
+      });
+      if (existing) existing.relation = link.relation;
+      else state.links.push({ ...link });
+    }
+    refreshGraph();
+  }
+
+  function refreshGraph() {
+    graph.graphData({ nodes: state.nodes, links: state.links });
+    $("node-count").textContent = state.nodes.length;
+    $("link-count").textContent = state.links.length;
+    if (state.selectedId) {
+      const node = nodeById(state.selectedId);
+      if (node) renderInspector(node);
+      else clearSelection();
+    }
+  }
+
+  async function loadGraph() {
+    const response = await api(`/api/graph?session_id=${encodeURIComponent(sessionId)}`);
+    setGraph(await response.json());
+  }
+
+  // ---------------------------------------------------------------------------
+  // Activation (which nodes Jarvis is thinking about)
+  // ---------------------------------------------------------------------------
+
+  function activate(focusIds = [], nearIds = []) {
+    const now = performance.now();
+    for (const id of nearIds) {
+      if (state.activation.get(id)?.tier !== "focus") state.activation.set(id, { tier: "near", at: now });
+    }
+    for (const id of focusIds) state.activation.set(id, { tier: "focus", at: now });
+  }
+
+  /** Returns {focus, near} intensities between 0 and 1. */
+  function activationOf(id, now) {
+    const entry = state.activation.get(id);
+    if (!entry) return { focus: 0, near: 0 };
+    const age = now - entry.at;
+    const level = age < ACTIVATION_HOLD_MS ? 1 : Math.max(0, 1 - (age - ACTIVATION_HOLD_MS) / ACTIVATION_FADE_MS);
+    if (level === 0) {
+      state.activation.delete(id);
+      return { focus: 0, near: 0 };
+    }
+    return entry.tier === "focus" ? { focus: level, near: 0 } : { focus: 0, near: level };
+  }
+
+  function isActiveLink(link) {
+    const [s, t] = linkEnds(link);
+    return state.activation.has(s) && state.activation.has(t);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Graph rendering
+  // ---------------------------------------------------------------------------
+
+  const graph = new ForceGraph($("graph"))
+    .backgroundColor("rgba(0,0,0,0)")
+    .nodeId("id")
+    .nodeVal("val")
+    .nodeRelSize(NODE_REL_SIZE)
+    .nodeLabel(() => "")
+    .linkLabel((l) => `<span style="font: 11px ui-monospace, monospace">${escapeHtml(l.relation)}</span>`)
+    .autoPauseRedraw(false)
+    .cooldownTime(4000)
+    .linkColor((l) => (isActiveLink(l) ? "rgba(125, 249, 255, 0.6)" : "rgba(148, 163, 184, 0.18)"))
+    .linkWidth((l) => (isActiveLink(l) ? 1.6 : 0.6))
+    .linkDirectionalArrowLength(3)
+    .linkDirectionalArrowRelPos(0.92)
+    .linkDirectionalArrowColor((l) => (isActiveLink(l) ? "rgba(125, 249, 255, 0.8)" : "rgba(148, 163, 184, 0.35)"))
+    .linkDirectionalParticles((l) => (isActiveLink(l) ? 4 : 1))
+    .linkDirectionalParticleWidth((l) => (isActiveLink(l) ? 2.4 : 1.2))
+    .linkDirectionalParticleSpeed(0.005)
+    .linkDirectionalParticleColor((l) => {
+      const source = typeof l.source === "object" ? l.source : nodeById(l.source);
+      return colorOf(source?.category);
+    })
+    .nodeCanvasObject(drawNode)
+    .nodePointerAreaPaint((node, color, ctx) => {
+      if (!Number.isFinite(node.x) || !Number.isFinite(node.y)) return;
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.arc(node.x, node.y, nodeRadius(node) + 3, 0, 2 * Math.PI);
+      ctx.fill();
+    })
+    .onNodeHover((node) => {
+      state.hoverId = node ? node.id : null;
+      $("graph").style.cursor = node ? "pointer" : "";
+    })
+    .onNodeClick((node) => selectNode(node.id))
+    .onBackgroundClick(() => clearSelection());
+
+  graph.d3Force("charge").strength(-140);
+  graph.d3Force("link").distance(55);
+
+  let fittedOnce = false;
+  graph.onEngineStop(() => {
+    if (!fittedOnce) {
+      fittedOnce = true;
+      zoomToFit();
+    }
+  });
+
+  function nodeRadius(node) {
+    return Math.sqrt(Math.max(1, node.val || 1)) * NODE_REL_SIZE;
+  }
+
+  function drawNode(node, ctx, scale) {
+    // A throw here would abort the frame, including force-graph's hit testing.
+    if (!Number.isFinite(node.x) || !Number.isFinite(node.y)) return;
+    const now = performance.now();
+    const color = colorOf(node.category);
+    const r = nodeRadius(node);
+    const { focus, near } = activationOf(node.id, now);
+    const selected = node.id === state.selectedId;
+    const hovered = node.id === state.hoverId;
+
+    // Neon halo, brighter and wider when active.
+    const haloRadius = r * (2.4 + focus * 1.8 + near * 0.8);
+    const halo = ctx.createRadialGradient(node.x, node.y, r * 0.3, node.x, node.y, haloRadius);
+    halo.addColorStop(0, rgba(color, 0.32 + focus * 0.55 + near * 0.25));
+    halo.addColorStop(1, rgba(color, 0));
+    ctx.fillStyle = halo;
+    ctx.beginPath();
+    ctx.arc(node.x, node.y, haloRadius, 0, 2 * Math.PI);
+    ctx.fill();
+
+    // Core with a bright center.
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.arc(node.x, node.y, r, 0, 2 * Math.PI);
+    ctx.fill();
+    ctx.fillStyle = rgba("#ffffff", 0.55 + focus * 0.4);
+    ctx.beginPath();
+    ctx.arc(node.x, node.y, r * 0.42, 0, 2 * Math.PI);
+    ctx.fill();
+
+    // Direct hits: a steady ring plus a ring that pulses outwards.
+    if (focus > 0) {
+      const phase = (now % 1400) / 1400;
+      ctx.lineWidth = 1.8 / scale;
+      ctx.strokeStyle = rgba("#ffffff", 0.9 * focus);
+      ctx.beginPath();
+      ctx.arc(node.x, node.y, r + 2, 0, 2 * Math.PI);
+      ctx.stroke();
+      ctx.strokeStyle = rgba(color, (1 - phase) * focus);
+      ctx.lineWidth = 2.2 / scale;
+      ctx.beginPath();
+      ctx.arc(node.x, node.y, r + 2 + phase * r * 2.4, 0, 2 * Math.PI);
+      ctx.stroke();
+    } else if (near > 0) {
+      // Neighbors that were read: a soft, slowly breathing ring.
+      const breathe = 0.5 + 0.5 * Math.sin(now / 450);
+      ctx.lineWidth = 1.2 / scale;
+      ctx.strokeStyle = rgba(color, (0.35 + 0.3 * breathe) * near);
+      ctx.beginPath();
+      ctx.arc(node.x, node.y, r + 2.5, 0, 2 * Math.PI);
+      ctx.stroke();
+    }
+
+    if (selected) {
+      ctx.setLineDash([3 / scale, 2 / scale]);
+      ctx.lineWidth = 1.4 / scale;
+      ctx.strokeStyle = "#e0f2fe";
+      ctx.beginPath();
+      ctx.arc(node.x, node.y, r + 5, 0, 2 * Math.PI);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+
+    // Labels keep a constant on-screen size and fade in as you zoom.
+    const emphasized = selected || hovered || focus > 0;
+    const labelAlpha = emphasized ? 1 : Math.max(0, Math.min(1, (scale - 0.7) / 0.9)) * (0.75 + near * 0.25);
+    if (labelAlpha > 0.02) {
+      const fontSize = (emphasized ? 12.5 : 11) / scale;
+      ctx.font = `${emphasized ? 600 : 500} ${fontSize}px ui-monospace, "JetBrains Mono", Consolas, monospace`;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "top";
+      const y = node.y + r + 4 / scale;
+      ctx.lineJoin = "round";
+      ctx.lineWidth = 3 / scale;
+      ctx.strokeStyle = rgba("#050811", 0.85 * labelAlpha);
+      ctx.strokeText(node.label, node.x, y);
+      ctx.fillStyle = rgba(emphasized ? "#ffffff" : "#cbd5e1", labelAlpha);
+      ctx.fillText(node.label, node.x, y);
+    }
+  }
+
+  function resizeGraph() {
+    graph.width(window.innerWidth).height(window.innerHeight);
+  }
+
+  /** The part of the screen not covered by panels, so the camera can center on it. */
+  function visibleArea() {
+    const area = { left: 0, right: window.innerWidth, top: 56, bottom: window.innerHeight };
+    const wide = window.matchMedia("(min-width: 1024px)").matches;
+    if (wide && state.drawerOpen) area.left = $("drawer").getBoundingClientRect().right;
+    if (wide && state.terminalOpen) area.right = $("terminal").getBoundingClientRect().left;
+    if (!wide && state.terminalOpen) area.bottom = $("terminal").getBoundingClientRect().top;
+    return area;
+  }
+
+  function centerOn(node, duration = 700) {
+    const zoom = Math.max(graph.zoom(), 2.2);
+    const area = visibleArea();
+    const dx = (window.innerWidth / 2 - (area.left + area.right) / 2) / zoom;
+    const dy = (window.innerHeight / 2 - (area.top + area.bottom) / 2) / zoom;
+    graph.centerAt(node.x + dx, node.y + dy, duration);
+    graph.zoom(zoom, duration);
+  }
+
+  /** Fit all nodes into the area between the panels (force-graph's own fit uses the whole canvas). */
+  function zoomToFit(duration = 700) {
+    const placed = state.nodes.filter((n) => Number.isFinite(n.x));
+    if (!placed.length) return;
+    const xs = placed.map((n) => n.x);
+    const ys = placed.map((n) => n.y);
+    const [minX, maxX, minY, maxY] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+    const area = visibleArea();
+    const padding = 60;
+    const width = Math.max(120, area.right - area.left - 2 * padding);
+    const height = Math.max(120, area.bottom - area.top - 2 * padding);
+    const zoom = Math.min(4, width / Math.max(maxX - minX, 1), height / Math.max(maxY - minY, 1));
+    const dx = (window.innerWidth / 2 - (area.left + area.right) / 2) / zoom;
+    const dy = (window.innerHeight / 2 - (area.top + area.bottom) / 2) / zoom;
+    graph.centerAt((minX + maxX) / 2 + dx, (minY + maxY) / 2 + dy, duration);
+    graph.zoom(zoom, duration);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Inspector
+  // ---------------------------------------------------------------------------
+
+  function selectNode(id) {
+    const node = nodeById(id);
+    if (!node) return;
+    state.selectedId = id;
+    renderInspector(node);
+    showTab("inspector");
+    setDrawer(true);
+    centerOn(node);
+  }
+
+  function clearSelection() {
+    state.selectedId = null;
+    $("inspector").classList.add("hidden");
+    $("inspector-empty").classList.remove("hidden");
+  }
+
+  function renderInspector(node) {
+    const color = colorOf(node.category);
+    const badge = $("node-category");
+    badge.textContent = node.category;
+    badge.style.color = color;
+    badge.style.borderColor = rgba(color, 0.5);
+    badge.style.backgroundColor = rgba(color, 0.1);
+    $("node-title").textContent = node.label;
+    const created = new Date(node.created_at);
+    const when = isNaN(created) ? "" : ` · Added ${created.toLocaleDateString(undefined, { dateStyle: "medium" })}`;
+    $("node-meta").textContent = `${node.degree} connection${node.degree === 1 ? "" : "s"}${when}`;
+    $("node-content").textContent = node.content;
+
+    const outgoing = [];
+    const incoming = [];
+    for (const link of state.links) {
+      const [s, t] = linkEnds(link);
+      if (s === node.id) outgoing.push([t, link.relation]);
+      if (t === node.id) incoming.push([s, link.relation]);
+    }
+    renderChips($("node-outgoing"), outgoing, "→");
+    renderChips($("node-incoming"), incoming, "←");
+    $("inspector-empty").classList.add("hidden");
+    $("inspector").classList.remove("hidden");
+  }
+
+  function renderChips(container, entries, arrow) {
+    container.replaceChildren();
+    if (!entries.length) {
+      container.append(el("span", "text-xs text-slate-500", "None"));
+      return;
+    }
+    for (const [id, relation] of entries) {
+      const other = nodeById(id);
+      if (!other) continue;
+      const color = colorOf(other.category);
+      const chip = el("button", "group max-w-full rounded-md border px-2 py-1 text-left text-[11px] leading-snug transition hover:bg-white/5");
+      chip.type = "button";
+      chip.style.borderColor = rgba(color, 0.35);
+      chip.append(
+        el("span", "block text-[9px] uppercase tracking-[0.18em] text-slate-500", `${arrow} ${relation.replaceAll("_", " ")}`),
+        el("span", "block text-slate-100", other.label),
+      );
+      chip.addEventListener("click", () => selectNode(id));
+      container.append(chip);
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Panels, tabs and settings
+  // ---------------------------------------------------------------------------
+
+  function setDrawer(open) {
+    state.drawerOpen = open;
+    $("drawer").style.transform = open ? "" : "translateX(calc(-100% - 1rem))";
+    $("drawer").inert = !open;
+    $("drawer-toggle").setAttribute("aria-expanded", String(open));
+  }
+
+  function setTerminal(open) {
+    state.terminalOpen = open;
+    const wide = window.matchMedia("(min-width: 1024px)").matches;
+    $("terminal").style.transform = open || wide ? "" : "translateY(calc(100% + 1rem))";
+    $("terminal").inert = !(open || wide);
+    $("terminal-toggle").setAttribute("aria-expanded", String(open));
+  }
+
+  function showTab(name) {
+    for (const tab of ["inspector", "ingest"]) {
+      const active = tab === name;
+      $(`tab-${tab}`).setAttribute("aria-selected", String(active));
+      $(`panel-${tab}`).hidden = !active;
+      $(`panel-${tab}`).classList.toggle("hidden", !active);
+    }
+  }
+
+  function renderApiStatus() {
+    const status = $("api-status");
+    const [dot, label] = status.children;
+    let text, color;
+    if (state.customApiKey) [text, color] = ["YOUR KEY", "bg-emerald-400"];
+    else if (state.serverKeyConfigured) [text, color] = ["SHARED KEY · 15/HR", "bg-cyan-400"];
+    else if (state.serverKeyConfigured === false) [text, color] = ["NO API KEY", "bg-amber-400"];
+    else [text, color] = ["OFFLINE", "bg-rose-500"];
+    label.textContent = `LINK: ${text}`;
+    dot.className = `size-1.5 rounded-full ${color}`;
+
+    $("settings-status").textContent = state.customApiKey
+      ? "Using your own Gemini API key for this tab. No rate limit applies."
+      : state.serverKeyConfigured
+        ? "Using the server's shared key, limited to 15 chats and 15 ingests per hour. Add your own key to remove the limit."
+        : state.serverKeyConfigured === false
+          ? "This server has no Gemini API key. Add your own to chat with Jarvis and ingest notes."
+          : "The server can't be reached right now.";
+  }
+
+  async function loadHealth() {
+    try {
+      const health = await (await api("/api/health")).json();
+      state.serverKeyConfigured = health.default_api_key_configured;
+    } catch {
+      state.serverKeyConfigured = null;
+    }
+    renderApiStatus();
+  }
+
+  function openSettings() {
+    $("api-key-input").value = state.customApiKey;
+    renderApiStatus();
+    $("settings").showModal();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Chat
+  // ---------------------------------------------------------------------------
+
+  /** Minimal, safe markdown: escapes everything, then adds a few formats. */
+  function renderMarkdown(source) {
+    const blocks = escapeHtml(source).split(/```(?:[a-z]*)\n?/);
+    let html = "";
+    blocks.forEach((block, i) => {
+      if (i % 2 === 1) {
+        html += `<pre><code>${block}</code></pre>`;
+        return;
+      }
+      let list = null;
+      const close = () => { if (list) { html += `</${list}>`; list = null; } };
+      for (const line of block.split("\n")) {
+        const inline = (text) => text
+          .replace(/`([^`]+)`/g, "<code>$1</code>")
+          .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+        const bullet = line.match(/^\s*[-*•]\s+(.*)/);
+        const numbered = line.match(/^\s*\d+[.)]\s+(.*)/);
+        const heading = line.match(/^\s*#{1,6}\s+(.*)/);
+        if (bullet || numbered) {
+          const kind = bullet ? "ul" : "ol";
+          if (list !== kind) { close(); html += `<${kind}>`; list = kind; }
+          html += `<li>${inline((bullet || numbered)[1])}</li>`;
+        } else if (line.trim() === "") {
+          close();
+        } else {
+          close();
+          html += heading ? `<p><strong>${inline(heading[1])}</strong></p>` : `<p>${inline(line)}</p>`;
+        }
+      }
+      close();
+    });
+    return html;
+  }
+
+  function scrollMessages() {
+    const box = $("messages");
+    box.scrollTop = box.scrollHeight;
+  }
+
+  function addUserMessage(text) {
+    const wrap = el("div", "flex justify-end");
+    wrap.append(el("div", "max-w-[85%] whitespace-pre-wrap rounded-lg rounded-br-sm border border-fuchsia-300/25 bg-fuchsia-400/10 px-3 py-2 text-sm text-fuchsia-50", text));
+    $("messages").append(wrap);
+    scrollMessages();
+  }
+
+  function addErrorAlert(container, error) {
+    const alert = el("div", "rounded-md border border-rose-400/50 bg-rose-500/10 px-3 py-2 text-xs leading-relaxed text-rose-100");
+    alert.setAttribute("role", "alert");
+    alert.append(el("span", "font-semibold tracking-[0.15em]", error.status === 429 ? "RATE LIMITED · " : "ERROR · "), error.message);
+    if (error.status === 401 || error.status === 429) {
+      const button = el("button", "ml-2 text-cyan-300 underline", "Open settings");
+      button.type = "button";
+      button.addEventListener("click", openSettings);
+      alert.append(button);
+    }
+    container.append(alert);
+    scrollMessages();
+  }
+
+  /** One assistant reply: a telemetry trace above a streamed answer bubble. */
+  function createReply() {
+    const wrap = el("div", "space-y-2");
+    const trace = el("div", "flex flex-col gap-1.5");
+    const bubble = el("div", "answer hidden rounded-lg rounded-bl-sm border border-cyan-300/20 bg-cyan-400/[0.06] px-3 py-2 text-sm leading-relaxed text-slate-100");
+    const thought = { badge: null, text: "" };
+    const tools = new Map();
+    let answer = "";
+    wrap.append(trace, bubble);
+    $("messages").append(wrap);
+
+    return {
+      get answer() { return answer; },
+      wrap,
+      thought(text) {
+        thought.text += text;
+        if (!thought.badge) {
+          thought.badge = el("details", "group rounded-md border border-violet-300/25 bg-violet-400/5 px-2.5 py-1.5 text-[11px] text-violet-100");
+          const summary = el("summary", "cursor-pointer select-none tracking-[0.15em] marker:text-violet-300/60");
+          summary.append(el("span", "font-semibold", "◇ THINKING "), el("span", "text-violet-200/70"));
+          thought.badge.append(summary, el("p", "mt-1.5 whitespace-pre-wrap text-violet-100/70"));
+          trace.append(thought.badge);
+        }
+        const headings = [...thought.text.matchAll(/\*\*([^*]+)\*\*/g)];
+        thought.badge.querySelector("summary span:last-child").textContent = headings.length ? headings.at(-1)[1] : "";
+        thought.badge.querySelector("p").textContent = thought.text.replace(/\*\*/g, "");
+        scrollMessages();
+      },
+      toolStart(event) {
+        const row = el("div", "flex items-start gap-2 rounded-md border border-amber-300/30 bg-amber-400/5 px-2.5 py-1.5 text-[11px] text-amber-50");
+        const icon = el("span", "mt-px inline-block animate-spin text-amber-300", "◌");
+        const body = el("div", "min-w-0 flex-1");
+        body.append(
+          el("span", "font-semibold tracking-[0.15em]", TOOL_NAMES[event.tool] || event.tool),
+          el("span", "ml-2 break-words text-amber-100/70", describeArgs(event.tool, event.args)),
+        );
+        const result = el("div", "mt-0.5 hidden text-slate-300");
+        body.append(result);
+        row.append(icon, body);
+        trace.append(row);
+        tools.set(event.call_id, { row, icon, result });
+        scrollMessages();
+      },
+      toolEnd(event) {
+        const tool = tools.get(event.call_id);
+        if (!tool) return;
+        tool.icon.classList.remove("animate-spin");
+        tool.icon.textContent = event.ok ? "✓" : "✕";
+        tool.icon.className = `mt-px inline-block ${event.ok ? "text-emerald-300" : "text-rose-300"}`;
+        tool.row.className = `flex items-start gap-2 rounded-md border px-2.5 py-1.5 text-[11px] ${event.ok ? "border-emerald-300/25 bg-emerald-400/5 text-emerald-50" : "border-rose-400/30 bg-rose-500/5 text-rose-50"}`;
+        tool.result.textContent = event.summary;
+        tool.result.classList.remove("hidden");
+      },
+      text(chunk) {
+        answer += chunk;
+        bubble.classList.remove("hidden");
+        bubble.innerHTML = renderMarkdown(answer);
+        scrollMessages();
+      },
+      error(error) {
+        addErrorAlert(wrap, error);
+      },
+    };
+  }
+
+  function describeArgs(tool, args = {}) {
+    const clip = (text, n = 70) => (text.length > n ? `${text.slice(0, n)}…` : text);
+    switch (tool) {
+      case "search_knowledge_graph": return `“${clip(args.query || "")}”`;
+      case "create_or_update_node": return `${args.label || ""} [${args.category || "?"}]`;
+      case "link_nodes": return `${args.source_label} → ${args.target_label} (${args.relation})`;
+      case "ingest_raw_text": return `“${clip(args.title || "")}”`;
+      default: return "";
+    }
+  }
+
+  function setBusy(busy) {
+    state.busy = busy;
+    $("send-btn").disabled = busy;
+    $("ingest-btn").disabled = busy;
+    $("busy-bar").classList.toggle("hidden", !busy);
+  }
+
+  function rememberTurn(role, text) {
+    if (!text.trim()) return;
+    state.chatHistory.push({ role, text: text.slice(0, MAX_TURN_CHARS) });
+    state.chatHistory = state.chatHistory.slice(-MAX_HISTORY);
+  }
+
+  async function sendMessage(message) {
+    message = message.trim();
+    if (!message || state.busy) return;
+    stopSpeaking();
+    $("welcome")?.remove();
+    $("chat-input").value = "";
+    autoGrow();
+    addUserMessage(message);
+    setBusy(true);
+    state.activation.clear();
+
+    const reply = createReply();
+    const history = state.chatHistory.slice();
+    let finished = false;
+    let mutated = false;
+
+    const handle = (event) => {
+      switch (event.type) {
+        case "thought": reply.thought(event.text); break;
+        case "tool_start": reply.toolStart(event); break;
+        case "tool_end":
+          reply.toolEnd(event);
+          applyDelta(event.graph_delta);
+          activate(event.focus_node_ids, event.activated_node_ids);
+          break;
+        case "text": reply.text(event.text); break;
+        case "error": reply.error(new ApiError(event.message, 0)); break;
+        case "done":
+          finished = true;
+          mutated = event.graph_mutated;
+          activate([], event.activated_node_ids);
+          break;
+      }
+    };
+
+    try {
+      const response = await api("/api/chat", {
+        method: "POST",
+        withKey: true,
+        json: { session_id: sessionId, message, history },
+      });
+      await readEvents(response, handle);
+      if (!finished) reply.error(new ApiError("The connection closed before Jarvis finished.", 0));
+    } catch (error) {
+      reply.error(error);
+    } finally {
+      setBusy(false);
+    }
+
+    rememberTurn("user", message);
+    rememberTurn("assistant", reply.answer);
+    if (mutated) loadGraph().catch(() => {});
+    if (reply.answer) speak(reply.answer);
+  }
+
+  /** Parse a text/event-stream response body, calling `onEvent` per `data:` line. */
+  async function readEvents(response, onEvent) {
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    const flush = (block) => {
+      for (const line of block.split("\n")) {
+        if (!line.startsWith("data:")) continue;
+        try {
+          onEvent(JSON.parse(line.slice(5).trim()));
+        } catch (error) {
+          console.warn("Skipping malformed event", error);
+        }
+      }
+    };
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true }).replace(/\r\n/g, "\n");
+      let end;
+      while ((end = buffer.indexOf("\n\n")) >= 0) {
+        flush(buffer.slice(0, end));
+        buffer = buffer.slice(end + 2);
+      }
+    }
+    if (buffer.trim()) flush(buffer);
+  }
+
+  function autoGrow() {
+    const input = $("chat-input");
+    input.style.height = "auto";
+    input.style.height = `${Math.min(input.scrollHeight, 128)}px`;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Ingest
+  // ---------------------------------------------------------------------------
+
+  let pendingFile = null;
+
+  function chooseFile(file) {
+    if (!file) return;
+    if (!/\.(md|txt)$/i.test(file.name)) {
+      toast("Only .md and .txt files can be ingested.", "error");
+      return;
+    }
+    if (file.size > MAX_UPLOAD_BYTES) {
+      toast("That file is larger than 1 MB.", "error");
+      return;
+    }
+    pendingFile = file;
+    const label = $("dropzone-file");
+    label.textContent = `Selected: ${file.name}`;
+    label.classList.remove("hidden");
+  }
+
+  function clearFile() {
+    pendingFile = null;
+    $("ingest-file").value = "";
+    $("dropzone-file").classList.add("hidden");
+  }
+
+  async function ingest() {
+    if (state.busy) return;
+    const title = $("ingest-title").value.trim();
+    const text = $("ingest-text").value.trim();
+    let request;
+    if (pendingFile) {
+      const form = new FormData();
+      form.append("session_id", sessionId);
+      if (title) form.append("title", title);
+      form.append("file", pendingFile);
+      request = { method: "POST", withKey: true, form };
+    } else if (text) {
+      request = { method: "POST", withKey: true, json: { session_id: sessionId, title: title || "Pasted notes", text } };
+    } else {
+      toast("Paste some text or choose a file first.", "error");
+      return;
+    }
+
+    setBusy(true);
+    $("ingest-btn").textContent = "Extracting…";
+    try {
+      const result = await (await api("/api/ingest", request)).json();
+      setGraph(result.graph);
+      state.activation.clear();
+      activate(result.focus_node_ids, result.activated_node_ids);
+      toast(result.summary, "success");
+      $("ingest-title").value = "";
+      $("ingest-text").value = "";
+      clearFile();
+      const first = nodeById(result.focus_node_ids[0]);
+      if (first) setTimeout(() => centerOn(first), 300);
+    } catch (error) {
+      toast(error.message, "error");
+      if (error.status === 401 || error.status === 429) openSettings();
+    } finally {
+      setBusy(false);
+      $("ingest-btn").textContent = "Ingest into graph";
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Voice
+  // ---------------------------------------------------------------------------
+
+  const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+  let recognition = null;
+  let transcript = "";
+  let submitOnEnd = false;
+
+  function startListening() {
+    if (!Recognition || recognition || state.busy) return;
+    stopSpeaking();
+    transcript = "";
+    submitOnEnd = false;
+    recognition = new Recognition();
+    recognition.lang = navigator.language || "en-US";
+    recognition.interimResults = true;
+    recognition.continuous = true;
+    recognition.onresult = (event) => {
+      transcript = Array.from(event.results, (r) => r[0].transcript).join(" ").trim();
+      $("chat-input").value = transcript;
+      autoGrow();
+    };
+    recognition.onerror = (event) => {
+      if (event.error === "not-allowed" || event.error === "service-not-allowed") toast("Microphone access was blocked.", "error");
+      else if (event.error !== "no-speech" && event.error !== "aborted") toast(`Voice input failed: ${event.error}`, "error");
+    };
+    recognition.onend = () => {
+      recognition = null;
+      $("mic-btn").classList.remove("listening", "border-pink-300/70", "text-pink-200");
+      if (submitOnEnd && transcript) sendMessage(transcript);
+    };
+    try {
+      recognition.start();
+      $("mic-btn").classList.add("listening", "border-pink-300/70", "text-pink-200");
+    } catch {
+      recognition = null;
+    }
+  }
+
+  function stopListening() {
+    if (!recognition) return;
+    submitOnEnd = true;
+    recognition.stop();
+  }
+
+  function stopSpeaking() {
+    if ("speechSynthesis" in window) speechSynthesis.cancel();
+  }
+
+  function speak(markdown) {
+    if (!state.voiceReply || !("speechSynthesis" in window)) return;
+    stopSpeaking();
+    const plain = markdown.replace(/```[\s\S]*?```/g, " ").replace(/[*_`#>]/g, "").replace(/\s+/g, " ").trim();
+    const voices = speechSynthesis.getVoices();
+    const voice = voices.find((v) => /Google UK English Male|Daniel|Ryan/i.test(v.name)) || voices.find((v) => v.lang.startsWith("en"));
+    // Some browsers stop long utterances early, so speak sentence by sentence.
+    for (const sentence of plain.match(/[^.!?]+[.!?]*/g) || []) {
+      const utterance = new SpeechSynthesisUtterance(sentence.trim());
+      if (voice) utterance.voice = voice;
+      utterance.rate = 1.05;
+      speechSynthesis.speak(utterance);
+    }
+  }
+
+  function renderVoiceToggle() {
+    $("voice-toggle").setAttribute("aria-pressed", String(state.voiceReply));
+    $("voice-state").textContent = state.voiceReply ? "on" : "off";
+    $("voice-toggle").classList.toggle("border-cyan-300/60", state.voiceReply);
+    $("voice-toggle").classList.toggle("bg-cyan-400/15", state.voiceReply);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Wiring
+  // ---------------------------------------------------------------------------
+
+  function init() {
+    const legend = $("legend");
+    for (const [name, color] of Object.entries(CATEGORY_COLORS)) {
+      const item = el("li", "flex items-center gap-1.5");
+      const dot = el("span", "size-2 rounded-full");
+      dot.style.backgroundColor = color;
+      dot.style.boxShadow = `0 0 8px ${color}`;
+      item.append(dot, name);
+      legend.append(item);
+    }
+
+    for (const prompt of STARTERS) {
+      const chip = el("button", "rounded-md border border-cyan-300/20 bg-cyan-400/5 px-3 py-2 text-left text-xs text-cyan-50 transition hover:border-cyan-300/60 hover:bg-cyan-400/15", prompt);
+      chip.type = "button";
+      chip.addEventListener("click", () => sendMessage(prompt));
+      $("starters").append(chip);
+    }
+
+    $("drawer-toggle").addEventListener("click", () => setDrawer(!state.drawerOpen));
+    $("terminal-toggle").addEventListener("click", () => setTerminal(!state.terminalOpen));
+    $("tab-inspector").addEventListener("click", () => showTab("inspector"));
+    $("tab-ingest").addEventListener("click", () => showTab("ingest"));
+    $("fit-btn").addEventListener("click", zoomToFit);
+    $("settings-btn").addEventListener("click", openSettings);
+
+    $("reset-btn").addEventListener("click", async () => {
+      if (state.busy || !confirm("Reset your vault to the original sample graph? Your changes will be lost.")) return;
+      try {
+        const fresh = await (await api("/api/reset", { method: "POST", json: { session_id: sessionId } })).json();
+        state.activation.clear();
+        state.chatHistory = [];
+        clearSelection();
+        setGraph(fresh);
+        setTimeout(zoomToFit, 600);
+        $("messages").append(el("div", "border-t border-dashed border-cyan-300/20 pt-2 text-center text-[10px] tracking-[0.25em] text-slate-500", "VAULT RESET · CONVERSATION CLEARED"));
+        scrollMessages();
+        toast("Vault reset to the sample graph.", "success");
+      } catch (error) {
+        toast(error.message, "error");
+      }
+    });
+
+    $("api-key-save").addEventListener("click", () => {
+      state.customApiKey = $("api-key-input").value.trim();
+      if (state.customApiKey) sessionStorage.setItem("jarvis.apiKey", state.customApiKey);
+      else sessionStorage.removeItem("jarvis.apiKey");
+      renderApiStatus();
+      toast(state.customApiKey ? "Using your API key for this tab." : "Using the server's shared key.", "success");
+    });
+    $("api-key-clear").addEventListener("click", () => {
+      $("api-key-input").value = "";
+      state.customApiKey = "";
+      sessionStorage.removeItem("jarvis.apiKey");
+      renderApiStatus();
+    });
+
+    $("chat-form").addEventListener("submit", (event) => {
+      event.preventDefault();
+      sendMessage($("chat-input").value);
+    });
+    $("chat-input").addEventListener("input", autoGrow);
+    $("chat-input").addEventListener("keydown", (event) => {
+      if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
+        event.preventDefault();
+        sendMessage($("chat-input").value);
+      }
+    });
+
+    $("ingest-form").addEventListener("submit", (event) => {
+      event.preventDefault();
+      ingest();
+    });
+    const dropzone = $("dropzone");
+    dropzone.addEventListener("click", () => $("ingest-file").click());
+    dropzone.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        $("ingest-file").click();
+      }
+    });
+    $("ingest-file").addEventListener("change", (event) => chooseFile(event.target.files[0]));
+    for (const type of ["dragenter", "dragover"]) {
+      dropzone.addEventListener(type, (event) => {
+        event.preventDefault();
+        dropzone.classList.add("border-cyan-300", "bg-cyan-400/15");
+      });
+    }
+    for (const type of ["dragleave", "drop"]) {
+      dropzone.addEventListener(type, () => dropzone.classList.remove("border-cyan-300", "bg-cyan-400/15"));
+    }
+    dropzone.addEventListener("drop", (event) => {
+      event.preventDefault();
+      chooseFile(event.dataTransfer.files[0]);
+    });
+
+    if (Recognition) {
+      const mic = $("mic-btn");
+      mic.classList.remove("hidden");
+      mic.classList.add("inline-flex");
+      mic.addEventListener("pointerdown", (event) => {
+        event.preventDefault();
+        mic.setPointerCapture(event.pointerId);
+        startListening();
+      });
+      mic.addEventListener("pointerup", stopListening);
+      mic.addEventListener("pointercancel", stopListening);
+      mic.addEventListener("keydown", (event) => {
+        if ((event.key === " " || event.key === "Enter") && !event.repeat) {
+          event.preventDefault();
+          startListening();
+        }
+      });
+      mic.addEventListener("keyup", (event) => {
+        if (event.key === " " || event.key === "Enter") stopListening();
+      });
+    }
+
+    if (!("speechSynthesis" in window)) $("voice-toggle").classList.add("hidden");
+    $("voice-toggle").addEventListener("click", () => {
+      state.voiceReply = !state.voiceReply;
+      localStorage.setItem("jarvis.voiceReply", state.voiceReply ? "on" : "off");
+      if (!state.voiceReply) stopSpeaking();
+      renderVoiceToggle();
+    });
+
+    window.addEventListener("resize", () => {
+      resizeGraph();
+      setTerminal(state.terminalOpen);
+    });
+
+    resizeGraph();
+    setDrawer(state.drawerOpen);
+    setTerminal(true);
+    renderVoiceToggle();
+    renderApiStatus();
+    loadHealth();
+    loadGraph().catch((error) => toast(error.message, "error"));
+  }
+
+  init();
+  </script>
 </body>
 </html>
