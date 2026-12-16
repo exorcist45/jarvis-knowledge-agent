@@ -191,3 +191,25 @@ def test_idle_sessions_expire_and_active_ones_survive(seed):
     assert len(sessions) == 1
     assert sessions.get_engine("active") is active
     assert sessions.get_engine("idle") is not idle
+
+
+def test_reset_gives_the_session_a_fresh_copy(seed):
+    sessions = SessionManager(seed)
+    engine = sessions.get_engine("alice")
+    engine.add_node("secret", "Sourdough", "Cooking", "Baking bread.")
+
+    fresh = sessions.reset("alice")
+    assert fresh is not engine
+    assert sessions.get_engine("alice") is fresh
+    assert "secret" not in ids(fresh.export_json())
+
+
+def test_least_recently_used_session_is_evicted_at_the_cap(seed):
+    sessions = SessionManager(seed, max_sessions=2)
+    first, second = sessions.get_engine("first"), sessions.get_engine("second")
+
+    sessions.get_engine("first")  # Now "second" is the least recently used.
+    sessions.get_engine("third")
+    assert len(sessions) == 2
+    assert sessions.get_engine("first") is first
+    assert sessions.get_engine("second") is not second

@@ -297,7 +297,7 @@ class JarvisAgent:
                 contents.append(types.Content(role="user", parts=responses))
         except Exception as exc:
             logger.exception("Agent run failed")
-            yield _error_event(_describe_error(exc))
+            yield _error_event(describe_error(exc))
 
         yield {
             "type": "done",
@@ -357,7 +357,7 @@ class JarvisAgent:
             return _failure(f"Invalid arguments: {exc}")
         except errors.APIError as exc:
             logger.warning("Tool %s failed: %s", call.name, exc)
-            return _failure(_describe_error(exc))
+            return _failure(describe_error(exc))
         except Exception:
             logger.exception("Tool %s failed", call.name)
             return _failure("The tool failed unexpectedly")
@@ -421,10 +421,15 @@ class JarvisAgent:
             f"Linked {args.source_label} to {args.target_label} ({relation})",
         )
 
-    async def _ingest_raw_text(self, args: IngestArgs, activity: GraphActivity) -> ToolResult:
+    async def ingest_text(self, title: str, text: str) -> tuple[ToolResult, GraphActivity]:
+        """Extract entities from `text` and add them to the graph, without the chat loop.
+
+        Gemini errors (`google.genai.errors.APIError`) are raised to the caller.
+        """
+        activity = GraphActivity()
         response = await self._client.aio.models.generate_content(
             model=self._model,
-            contents=f"Title: {args.title}\n\n{args.text}",
+            contents=f"Title: {title}\n\n{text}",
             config=types.GenerateContentConfig(
                 system_instruction=EXTRACTION_INSTRUCTION,
                 response_mime_type="application/json",
@@ -432,8 +437,14 @@ class JarvisAgent:
             ),
         )
         if not isinstance(response.parsed, ExtractedGraph):
-            return _failure("Could not extract any entities from the text")
-        return await asyncio.to_thread(self._insert_extracted, response.parsed, activity)
+            return _failure("Could not extract any entities from the text"), activity
+        result = await asyncio.to_thread(self._insert_extracted, response.parsed, activity)
+        return result, activity
+
+    async def _ingest_raw_text(self, args: IngestArgs, activity: GraphActivity) -> ToolResult:
+        result, ingested = await self.ingest_text(args.title, args.text)
+        activity.merge(ingested)
+        return result
 
     def _insert_extracted(self, extracted: ExtractedGraph, activity: GraphActivity) -> ToolResult:
         # Every inserted or reused node, keyed by id.
@@ -487,10 +498,15 @@ def _error_event(message: str) -> dict[str, Any]:
     return {"type": "error", "message": message}
 
 
-def _describe_error(exc: Exception) -> str:
+def is_key_error(exc: errors.APIError) -> bool:
+    # An invalid key comes back as a 400 whose message mentions the key.
+    return exc.code in (401, 403) or "API key" in (exc.message or "")
+
+
+def describe_error(exc: Exception) -> str:
     """A message that is safe to show visitors; details go to the log."""
     if isinstance(exc, errors.APIError):
-        if exc.code in (401, 403) or "API key" in (exc.message or ""):
+        if is_key_error(exc):
             return "Gemini rejected the API key"
         if exc.code == 429:
             return "Gemini's rate limit or quota was reached. Try again later."

@@ -16,6 +16,7 @@ import numpy as np
 
 EMBEDDING_MODEL = "BAAI/bge-small-en-v1.5"
 DEFAULT_TTL_SECONDS = 60 * 60
+DEFAULT_MAX_SESSIONS = 1000
 
 
 class Embedder(Protocol):
@@ -281,7 +282,8 @@ class SessionManager:
     """Gives each session its own copy of a seed graph, dropped after `ttl_seconds` idle.
 
     Expired sessions are swept on every `get_engine` call; `cleanup_expired` can
-    also be called on a timer to free memory while there is no traffic.
+    also be called on a timer to free memory while there is no traffic. Once
+    `max_sessions` exist, a new session evicts the least recently used one.
     """
 
     def __init__(
@@ -289,13 +291,18 @@ class SessionManager:
         seed_engine: KnowledgeGraphEngine,
         ttl_seconds: float = DEFAULT_TTL_SECONDS,
         clock: Callable[[], float] = time.monotonic,
+        max_sessions: int = DEFAULT_MAX_SESSIONS,
     ) -> None:
         if ttl_seconds <= 0:
             raise ValueError("ttl_seconds must be positive")
+        if max_sessions < 1:
+            raise ValueError("max_sessions must be at least 1")
         # Copied so later changes to the caller's engine don't reach new sessions.
         self._seed = seed_engine.clone()
         self._ttl = ttl_seconds
         self._clock = clock
+        self._max_sessions = max_sessions
+        # Ordered from least to most recently used.
         self._sessions: dict[str, _Session] = {}
         self._lock = threading.Lock()
 
@@ -306,12 +313,27 @@ class SessionManager:
         with self._lock:
             now = self._clock()
             self._sweep(now)
-            session = self._sessions.get(session_id)
-            if session is None:
-                session = _Session(self._seed.clone(), now)
-                self._sessions[session_id] = session
+            session = self._sessions.pop(session_id, None) or self._new_session(now)
             session.last_access = now
+            self._sessions[session_id] = session
             return session.engine
+
+    def reset(self, session_id: str) -> KnowledgeGraphEngine:
+        """Replace the session's graph with a fresh copy of the seed and return it."""
+        if not session_id:
+            raise ValueError("session_id must not be empty")
+        with self._lock:
+            now = self._clock()
+            self._sweep(now)
+            self._sessions.pop(session_id, None)
+            session = self._new_session(now)
+            self._sessions[session_id] = session
+            return session.engine
+
+    def _new_session(self, now: float) -> _Session:
+        while len(self._sessions) >= self._max_sessions:
+            del self._sessions[next(iter(self._sessions))]
+        return _Session(self._seed.clone(), now)
 
     def cleanup_expired(self) -> int:
         """Drop idle sessions and return how many were removed."""
